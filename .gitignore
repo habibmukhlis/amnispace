@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+.lighthouseci/
+*.local
+.DS_Store
+
+# Generated PWA icons (built from public/icons/icon.svg)
+public/icons/*.png
