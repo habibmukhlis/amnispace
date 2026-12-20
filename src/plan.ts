@@ -151,7 +151,9 @@ export function parseISODate(iso: string): Date {
 }
 
 export function addDays(iso: string, n: number): string {
-  return toISODate(new Date(parseISODate(iso).getTime() + n * DAY_MS));
+  const d = parseISODate(iso);
+  d.setDate(d.getDate() + n);
+  return toISODate(d);
 }
 
 /** Effective calendar date of a plan day, after missed-day shifts (a missed day shifts, never doubles). */
