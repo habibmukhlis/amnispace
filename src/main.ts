@@ -117,10 +117,14 @@ app.addEventListener('click', (ev) => {
   } else if (action === 'reset') {
     if (window.confirm('Reset all AMMISPACE data on this device?')) store.reset();
   } else if (action === 'notify') {
+    const statusEl = app.querySelector('#notify-status');
+    if (typeof Notification === 'undefined') {
+      if (statusEl) statusEl.textContent = 'Notifications are not supported in this browser.';
+      return;
+    }
     void Notification.requestPermission().then((p) => {
-      const el2 = app.querySelector('#notify-status');
-      if (el2)
-        el2.textContent =
+      if (statusEl)
+        statusEl.textContent =
           p === 'granted'
             ? 'Notifications enabled on this device.'
             : `Notification permission: ${p}.`;

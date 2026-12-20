@@ -48,6 +48,104 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
+const WEAK_SPOT_KINDS = new Set<WeakSpotKind>(['hesitation', 'mutashabihat', 'mistake', 'other']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isBooleanRecord(value: unknown): value is Record<string, boolean> {
+  return isRecord(value) && Object.values(value).every((v) => typeof v === 'boolean');
+}
+
+function isWeakSpot(value: unknown): value is WeakSpot {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.ref === 'string' &&
+    typeof value.kind === 'string' &&
+    WEAK_SPOT_KINDS.has(value.kind as WeakSpotKind) &&
+    typeof value.note === 'string' &&
+    typeof value.resolved === 'boolean' &&
+    typeof value.created === 'string'
+  );
+}
+
+function isQuestEntry(value: unknown): value is QuestEntry {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.answers) &&
+    value.answers.every((a) => typeof a === 'string') &&
+    typeof value.done === 'boolean' &&
+    typeof value.updated === 'string'
+  );
+}
+
+function parseAppState(raw: string): AppState | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || parsed.version !== 1 || !isBooleanRecord(parsed.tasks)) return null;
+
+    const base = seedState();
+
+    if (
+      parsed.missedDays !== undefined &&
+      (!Array.isArray(parsed.missedDays) ||
+        !parsed.missedDays.every((d) => typeof d === 'number' && Number.isInteger(d)))
+    ) {
+      return null;
+    }
+
+    if (
+      parsed.juz !== undefined &&
+      (!isRecord(parsed.juz) ||
+        !Object.values(parsed.juz).every((v) => v === 0 || v === 1 || v === 2 || v === 3))
+    ) {
+      return null;
+    }
+
+    if (
+      parsed.weakSpots !== undefined &&
+      (!Array.isArray(parsed.weakSpots) || !parsed.weakSpots.every(isWeakSpot))
+    ) {
+      return null;
+    }
+
+    if (
+      parsed.quests !== undefined &&
+      (!isRecord(parsed.quests) ||
+        !Object.values(parsed.quests).every(
+          (day) =>
+            isRecord(day) &&
+            (day.anchor === undefined || isQuestEntry(day.anchor)) &&
+            (day.journal === undefined || isQuestEntry(day.journal)),
+        ))
+    ) {
+      return null;
+    }
+
+    if (
+      parsed.routines !== undefined &&
+      (!isRecord(parsed.routines) || !Object.values(parsed.routines).every(isBooleanRecord))
+    ) {
+      return null;
+    }
+
+    return {
+      version: 1,
+      tasks: parsed.tasks,
+      missedDays: (parsed.missedDays as number[] | undefined) ?? base.missedDays,
+      juz: (parsed.juz as Record<string, JuzState> | undefined) ?? base.juz,
+      weakSpots: (parsed.weakSpots as WeakSpot[] | undefined) ?? base.weakSpots,
+      quests: (parsed.quests as AppState['quests'] | undefined) ?? base.quests,
+      routines:
+        (parsed.routines as Record<string, Record<string, boolean>> | undefined) ?? base.routines,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export class Store {
   private state: AppState;
   private readonly storage: StorageLike;
@@ -58,15 +156,9 @@ export class Store {
   }
 
   private load(): AppState {
-    try {
-      const raw = this.storage.getItem(STORAGE_KEY);
-      if (!raw) return seedState();
-      const parsed = JSON.parse(raw) as Partial<AppState>;
-      if (parsed.version !== 1) return seedState();
-      return { ...seedState(), ...parsed, version: 1 };
-    } catch {
-      return seedState();
-    }
+    const raw = this.storage.getItem(STORAGE_KEY);
+    if (!raw) return seedState();
+    return parseAppState(raw) ?? seedState();
   }
 
   get(): AppState {
@@ -83,16 +175,11 @@ export class Store {
   }
 
   importJSON(json: string): boolean {
-    try {
-      const parsed = JSON.parse(json) as Partial<AppState>;
-      if (parsed.version !== 1 || typeof parsed.tasks !== 'object' || parsed.tasks === null)
-        return false;
-      this.state = { ...seedState(), ...parsed, version: 1 };
-      this.storage.setItem(STORAGE_KEY, JSON.stringify(this.state));
-      return true;
-    } catch {
-      return false;
-    }
+    const parsed = parseAppState(json);
+    if (!parsed) return false;
+    this.state = parsed;
+    this.storage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+    return true;
   }
 
   reset(): void {
